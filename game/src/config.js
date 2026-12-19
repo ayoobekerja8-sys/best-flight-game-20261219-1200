@@ -2,7 +2,7 @@
 export const CFG = {
   seedDefault: 7,
   worldSize: 4200,          // terrain spans [-2100, 2100] on x and z
-  terrainSegs: 160,
+  terrainSegs: 240,
   seaLevel: 0,
   timeLimit: 240,           // seconds
   ringRadius: 16,
@@ -24,6 +24,11 @@ export const CFG = {
   // runway: strip along heading 270 (west), on the south island
   runway: { x0: 150, x1: -250, z: 800, width: 30, headingDeg: 270, y: 14 },
   sunDir: { x: -0.90, y: 0.11, z: -0.34 }, // low in the west, slightly north
+  // volcano (north-west of centre) and its rising thermal
+  volcano: { x: -350, z: -1050, r: 430, h: 240 },
+  thermal: { radius: 300, maxLift: 9, ceiling: 340 },
+  // prevailing sunset breeze: from the north-west, gusting slowly
+  wind: { baseFromDeg: 315, swingDeg: 28, baseSpeed: 3.2, gustAmp: 1.6 },
 };
 
 export const PAL = {
@@ -34,15 +39,20 @@ export const PAL = {
   sun: '#ffd98a',
   seaShallow: '#2395ad',
   seaDeep: '#0f3d63',
-  sand: '#e6cf8e',
+  sand: '#f0dca0',
   grass: '#3f8f3f',
   grassDark: '#2c6630',
-  riceA: '#57b53e',
-  riceB: '#2f9e7a',
-  riceLine: '#1f6a42',
-  rock: '#6a5a4c',
-  volcano: '#4a3830',
+  riceA: '#8fe34f',
+  riceB: '#14b8a6',
+  riceC: '#2f9e44',
+  riceWater: '#a8d8f0',
+  riceLine: '#14532d',
+  rock: '#7a5c44',
+  rockDark: '#57402f',
+  volcano: '#4a3428',
+  basalt: '#2e211c',
   crater: '#ff7a33',
+  lava: '#ff9a3c',
   planeCream: '#f6e7c8',
   planeOrange: '#e2703a',
   planeDark: '#3a3f4a',
@@ -52,4 +62,6 @@ export const PAL = {
   runway: '#3c4048',
   runwayLine: '#f4f1e6',
   hudInk: '#ffe9b8',
+  roof: '#b5563c',
+  lampWarm: '#ffca7a',
 };

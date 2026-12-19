@@ -1,15 +1,23 @@
 // HUD: altitude / speed / heading readouts, compass tape, mission status,
-// guidance arrow, and the lit cockpit instrument strip along the bottom.
+// guidance arrow, wind + thermal indicators, a mini-map, and the lit cockpit
+// instrument strip along the bottom.
 import { CFG } from './config.js';
+import { ISLANDS } from './terrain.js';
+import { RINGS } from './mission.js';
+
+const COMPASS16 = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
 
 export function createHud() {
   const el = (id) => document.getElementById(id);
   const altEl = el('hud-alt'), spdEl = el('hud-spd'), hdgEl = el('hud-hdg');
   const ringEl = el('hud-ring'), timeEl = el('hud-time'), scoreEl = el('hud-score');
   const msgEl = el('hud-msg'), stallEl = el('hud-stall'), guideEl = el('hud-guide');
+  const windEl = el('hud-wind'), windArrowEl = el('hud-wind-arrow'), thermalEl = el('hud-thermal');
   const tape = el('compass-tape');
   const cockpit = el('cockpit');
   const g = cockpit.getContext('2d');
+  const minimap = el('minimap');
+  const mg = minimap.getContext('2d');
 
   function fmtTime(sec) {
     const s = Math.max(0, Math.ceil(sec));
@@ -28,6 +36,14 @@ export function createHud() {
     scoreEl.textContent = `SCORE ${game.score}`;
     stallEl.style.opacity = state.stalled && game.mode === 'fly' ? '1' : '0';
 
+    // wind: from-direction label + arrow showing where it pushes, relative to nose
+    const fromDeg = Math.round(state.windFromDeg || 315) % 360;
+    const label = COMPASS16[Math.round(fromDeg / 22.5) % 16];
+    windEl.textContent = `WIND ${label} ${state.windKt || 0} kt`;
+    const pushRel = ((fromDeg + 180 - state.headingDeg) % 360 + 360) % 360;
+    windArrowEl.style.transform = `rotate(${pushRel.toFixed(0)}deg)`;
+    thermalEl.style.opacity = state.thermal && game.mode === 'fly' ? '1' : '0';
+
     // compass tape: 4 px per degree, centred on heading
     const pxPerDeg = 4;
     tape.style.transform = `translateX(${(-state.headingDeg * pxPerDeg).toFixed(1)}px)`;
@@ -44,6 +60,64 @@ export function createHud() {
     el('hud-guide-wrap').style.opacity = game.mode === 'fly' ? '1' : '0';
 
     drawCockpit(state, game);
+    drawMinimap(state, game);
+  }
+
+  function drawMinimap(state, game) {
+    const S = minimap.width;
+    const px = (x) => ((x + CFG.worldSize / 2) / CFG.worldSize) * S;
+    const pz = (z) => ((z + CFG.worldSize / 2) / CFG.worldSize) * S;
+    mg.clearRect(0, 0, S, S);
+    mg.fillStyle = 'rgba(14,42,68,0.88)';
+    mg.fillRect(0, 0, S, S);
+    // islands
+    for (const isl of ISLANDS) {
+      mg.beginPath();
+      mg.arc(px(isl.x), pz(isl.z), (isl.r / CFG.worldSize) * S, 0, Math.PI * 2);
+      mg.fillStyle = isl.kind === 'volcano' ? '#8a5a44' : isl.kind === 'rice' ? '#4da653' : '#3f8f4f';
+      mg.fill();
+    }
+    // volcano crater dot
+    mg.beginPath();
+    mg.arc(px(CFG.volcano.x), pz(CFG.volcano.z), 3, 0, Math.PI * 2);
+    mg.fillStyle = '#ff7a33';
+    mg.fill();
+    // rings
+    RINGS.forEach((r, i) => {
+      mg.beginPath();
+      mg.arc(px(r.x), pz(r.z), i === game.ringIndex ? 4.5 : 3, 0, Math.PI * 2);
+      mg.fillStyle = i < game.ringIndex ? '#3fae6a' : i === game.ringIndex ? '#ffc233' : '#8a93a8';
+      mg.fill();
+      if (i === game.ringIndex) {
+        mg.strokeStyle = 'rgba(255,194,51,0.7)';
+        mg.lineWidth = 1.5;
+        mg.beginPath();
+        mg.arc(px(r.x), pz(r.z), 7.5, 0, Math.PI * 2);
+        mg.stroke();
+      }
+    });
+    // runway
+    mg.strokeStyle = '#f4f1e6';
+    mg.lineWidth = 2.5;
+    mg.beginPath();
+    mg.moveTo(px(CFG.runway.x1), pz(CFG.runway.z));
+    mg.lineTo(px(CFG.runway.x0), pz(CFG.runway.z));
+    mg.stroke();
+    // plane triangle, pointing along heading
+    const cx = px(state.pos.x), cy = pz(state.pos.z);
+    mg.save();
+    mg.translate(cx, cy);
+    mg.rotate(state.heading);
+    mg.fillStyle = '#ffd98a';
+    mg.beginPath();
+    mg.moveTo(0, -6); mg.lineTo(4, 5); mg.lineTo(0, 2.5); mg.lineTo(-4, 5);
+    mg.closePath();
+    mg.fill();
+    mg.restore();
+    mg.fillStyle = '#ffe9b8';
+    mg.font = 'bold 10px system-ui, sans-serif';
+    mg.textAlign = 'center';
+    mg.fillText('N', S / 2, 11);
   }
 
   function setMessage(text, sticky = false) {

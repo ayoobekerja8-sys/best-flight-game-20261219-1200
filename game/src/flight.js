@@ -1,4 +1,5 @@
-// Flight model: throttle, pitch, roll-to-turn, stall, terrain/water contact.
+// Flight model: throttle, pitch, roll-to-turn, stall, terrain/water contact,
+// plus a gusting sunset breeze and the volcano thermal.
 import { CFG } from './config.js';
 import { judgeTouchdown } from './mission.js';
 
@@ -15,7 +16,30 @@ export function newFlightState() {
     vy: 0,
     stalled: false,
     grounded: false,
+    t: 0,
+    windFromDeg: CFG.wind.baseFromDeg,
+    windKt: 6,
+    thermal: false,
+    thermalLift: 0,
   };
+}
+
+// Deterministic breeze: direction swings slowly, speed gusts in slow waves.
+export function windAt(t) {
+  const fromDeg = ((CFG.wind.baseFromDeg + Math.sin(t * 0.045) * CFG.wind.swingDeg) % 360 + 360) % 360;
+  const speed = Math.max(1.2, CFG.wind.baseSpeed + Math.sin(t * 0.11 + 1.3) * CFG.wind.gustAmp);
+  return { fromDeg, speed };
+}
+
+// Rising air over the volcano crater.
+export function thermalLiftAt(pos) {
+  const dx = pos.x - CFG.volcano.x, dz = pos.z - CFG.volcano.z;
+  const dist = Math.sqrt(dx * dx + dz * dz);
+  const R = CFG.thermal.radius;
+  if (dist >= R || pos.y >= CFG.thermal.ceiling) return 0;
+  const horiz = 1 - dist / R;
+  const vert = THREE.MathUtils.clamp((CFG.thermal.ceiling - pos.y) / 200, 0.25, 1);
+  return CFG.thermal.maxLift * horiz * vert;
 }
 
 // input: { pitch: -1..1 (positive = nose up), roll: -1..1 (positive = bank right),
@@ -23,6 +47,7 @@ export function newFlightState() {
 // Returns event: null | 'crash' | 'landed-smooth' | 'landed-firm'
 export function stepFlight(state, input, dt, terrainHeight) {
   state.prevPos.copy(state.pos);
+  state.t += dt;
 
   state.throttle = THREE.MathUtils.clamp(state.throttle + input.throttleDelta * dt * 0.55, 0, 1);
 
@@ -59,6 +84,25 @@ export function stepFlight(state, input, dt, terrainHeight) {
   if (state.stalled) state.vy -= (CFG.stallSpeed - state.speed) * 0.35 + CFG.gravitySink;
   state.pos.addScaledVector(fwd, state.speed * dt);
   if (state.stalled) state.pos.y -= ((CFG.stallSpeed - state.speed) * 0.35 + CFG.gravitySink) * dt;
+
+  // breeze: drifts the plane downwind (partial, arcade feel)
+  const wind = windAt(state.t);
+  state.windFromDeg = wind.fromDeg;
+  state.windKt = Math.round(wind.speed * 1.944);
+  const toRad = THREE.MathUtils.degToRad((wind.fromDeg + 180) % 360);
+  state.pos.x += Math.sin(toRad) * wind.speed * 0.55 * dt;
+  state.pos.z += -Math.cos(toRad) * wind.speed * 0.55 * dt;
+  // gentle gust bobbing
+  state.pos.y += Math.sin(state.t * 2.3) * wind.speed * 0.045 * dt;
+
+  // volcano thermal: free lift in the rising column over the crater
+  const lift = thermalLiftAt(state.pos);
+  state.thermalLift = lift;
+  state.thermal = lift > 1.0;
+  if (lift > 0) {
+    state.pos.y += lift * dt;
+    state.vy += lift;
+  }
 
   // world bounds: gentle push back inside
   const lim = CFG.worldSize / 2 - 60;

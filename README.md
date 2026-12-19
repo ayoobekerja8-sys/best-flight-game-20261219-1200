@@ -23,6 +23,13 @@ Watch your airspeed: fly too slowly and the nose drops in a stall. The
 cockpit strip at the bottom of the screen is always lit — artificial
 horizon, altimeter, airspeed and compass.
 
+The sunset breeze blows from the north-west and gusts as you fly — the
+wind gauge (top left) shows where it is pushing you, so correct your
+heading on final approach. Over the volcano's glowing crater, rising
+air gives you a free climb: ride the thermal to gain height without
+throttle. A mini-map (bottom right) tracks your plane, the rings and
+the runway across the archipelago.
+
 ## Controls
 
 | Input | Action |
@@ -76,12 +83,12 @@ game/
   src/
     config.js      tuning + sunset palette
     random.js      deterministic RNG (mulberry32)
-    terrain.js     procedural archipelago heightfield + runway island
-    sky.js         sunset sky, sun, clouds
-    plane.js       low-poly propeller plane
-    mission.js     rings, guidance arrow, landing detection
-    flight.js      flight model (throttle, pitch, roll, stall, collisions)
-    hud.js         HUD + lit cockpit instrument strip
+    terrain.js     procedural archipelago heightfield + runway island, village, lighthouse
+    sky.js         sunset sky, sun, stars, layered clouds, birds
+    plane.js       low-poly propeller plane with struts, stripes and prop blur
+    mission.js     rings, guidance arrow, sailboats, landing detection
+    flight.js      flight model (throttle, pitch, roll, stall, wind, volcano thermal, collisions)
+    hud.js         HUD, wind gauge, mini-map + lit cockpit instrument strip
     input.js       keyboard + mouse
     audio.js       procedural WebAudio (engine, chimes, ambience)
     shots.js       deterministic screenshot staging

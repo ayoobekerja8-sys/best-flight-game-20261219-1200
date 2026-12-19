@@ -1,4 +1,5 @@
-// Sunset sky dome, low sun with glow, procedural clouds, warm lighting.
+// Sunset sky dome, layered sun glow, early stars, three cloud layers,
+// distant birds and warm lighting.
 import { CFG, PAL } from './config.js';
 import { mulberry32, rngRange } from './random.js';
 
@@ -7,13 +8,14 @@ function skyTexture() {
   c.width = 64; c.height = 512;
   const g = c.getContext('2d');
   const grad = g.createLinearGradient(0, 0, 0, 512);
-  grad.addColorStop(0.0, '#1c2850');
-  grad.addColorStop(0.30, '#39457a');
-  grad.addColorStop(0.42, '#8a557e');
-  grad.addColorStop(0.485, PAL.skyLow);
-  grad.addColorStop(0.52, PAL.skyHorizon);
-  grad.addColorStop(0.56, '#ffe3a3');
-  grad.addColorStop(1.0, '#ffe3a3');
+  grad.addColorStop(0.0, '#101736');
+  grad.addColorStop(0.26, '#2c2a5e');
+  grad.addColorStop(0.40, '#6e3a6e');
+  grad.addColorStop(0.47, '#c65a4e');
+  grad.addColorStop(0.505, '#f08a3c');
+  grad.addColorStop(0.53, PAL.skyHorizon);
+  grad.addColorStop(0.56, '#ffe9b0');
+  grad.addColorStop(1.0, '#ffe9b0');
   g.fillStyle = grad;
   g.fillRect(0, 0, 64, 512);
   const tex = new THREE.CanvasTexture(c);
@@ -34,21 +36,97 @@ function glowTexture(inner, outer) {
   return new THREE.CanvasTexture(c);
 }
 
-function cloudTexture(seed) {
+function cloudTexture(seed, warm) {
   const c = document.createElement('canvas');
   c.width = 256; c.height = 128;
   const g = c.getContext('2d');
   const rng = mulberry32(seed);
-  for (let i = 0; i < 26; i++) {
-    const x = 30 + rng() * 196, y = 48 + rng() * 36, r = 14 + rng() * 30;
+  const core = warm ? 'rgba(255,220,185,0.6)' : 'rgba(232,196,222,0.5)';
+  const mid = warm ? 'rgba(255,170,140,0.3)' : 'rgba(190,150,200,0.26)';
+  const edge = warm ? 'rgba(255,150,140,0)' : 'rgba(170,140,190,0)';
+  for (let i = 0; i < 30; i++) {
+    const x = 26 + rng() * 204, y = 42 + rng() * 44, r = 12 + rng() * 34;
     const grad = g.createRadialGradient(x, y, 2, x, y, r);
-    grad.addColorStop(0, 'rgba(255,214,178,0.55)');
-    grad.addColorStop(0.7, 'rgba(255,170,150,0.28)');
-    grad.addColorStop(1, 'rgba(255,150,140,0)');
+    grad.addColorStop(0, core);
+    grad.addColorStop(0.7, mid);
+    grad.addColorStop(1, edge);
     g.fillStyle = grad;
     g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
   }
   return new THREE.CanvasTexture(c);
+}
+
+function buildStars(scene, seed) {
+  const rng = mulberry32(seed * 99991 + 3);
+  for (const [count, size, opacity] of [[420, 1.6, 0.75], [180, 2.6, 0.9]]) {
+    const pts = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) {
+      const a = rng() * Math.PI * 2;
+      const e = 0.35 + rng() * 1.15; // elevation: upper sky only
+      const r = 5800;
+      pts[i * 3] = Math.cos(a) * Math.cos(e) * r;
+      pts[i * 3 + 1] = Math.sin(e) * r;
+      pts[i * 3 + 2] = Math.sin(a) * Math.cos(e) * r;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pts, 3));
+    const stars = new THREE.Points(geo, new THREE.PointsMaterial({
+      color: '#e8ecff', size, sizeAttenuation: false, transparent: true, opacity, fog: false, depthWrite: false,
+    }));
+    scene.add(stars);
+  }
+}
+
+function buildBirds(scene, seed) {
+  const rng = mulberry32(seed * 27183 + 7);
+  const mat = new THREE.MeshBasicMaterial({ color: '#2a2438', side: THREE.DoubleSide });
+  const wingGeo = new THREE.PlaneGeometry(2.4, 0.55);
+  const flocks = [];
+  const flockDefs = [
+    { cx: -700, cz: -200, r: 340, y: 190, speed: 0.045, n: 7 },
+    { cx: 500, cz: 500, r: 280, y: 160, speed: -0.055, n: 6 },
+    { cx: -200, cz: -900, r: 420, y: 240, speed: 0.038, n: 8 },
+  ];
+  for (const def of flockDefs) {
+    const birds = [];
+    for (let i = 0; i < def.n; i++) {
+      const bird = new THREE.Group();
+      const wl = new THREE.Mesh(wingGeo, mat);
+      wl.position.x = -1.2;
+      const wr = new THREE.Mesh(wingGeo, mat);
+      wr.position.x = 1.2;
+      const wlPivot = new THREE.Group(); wlPivot.add(wl);
+      const wrPivot = new THREE.Group(); wrPivot.add(wr);
+      bird.add(wlPivot, wrPivot);
+      const row = Math.floor((i + 1) / 2), side = i % 2 === 0 ? 1 : -1;
+      bird.userData = { wlPivot, wrPivot, phase: rng() * 6.28, ox: side * row * 7, oz: row * 9, oy: (rng() - 0.5) * 4 };
+      scene.add(bird);
+      birds.push(bird);
+    }
+    flocks.push({ ...def, birds });
+  }
+  function tick(t) {
+    for (const f of flocks) {
+      const a = t * f.speed;
+      const cx = f.cx + Math.cos(a) * f.r;
+      const cz = f.cz + Math.sin(a) * f.r;
+      const heading = Math.atan2(-Math.sin(a) * Math.sign(f.speed), -Math.cos(a) * Math.sign(f.speed));
+      for (const b of f.birds) {
+        const u = b.userData;
+        const cos = Math.cos(heading), sin = Math.sin(heading);
+        b.position.set(
+          cx + u.ox * cos + u.oz * sin,
+          f.y + u.oy + Math.sin(t * 0.9 + u.phase) * 1.6,
+          cz - u.ox * sin + u.oz * cos
+        );
+        b.rotation.y = -heading;
+        const flap = 0.18 + 0.5 * Math.sin(t * 6.5 + u.phase);
+        u.wlPivot.rotation.z = flap;
+        u.wrPivot.rotation.z = -flap;
+      }
+    }
+  }
+  return { tick };
 }
 
 export function buildSky(scene, seed) {
@@ -57,44 +135,72 @@ export function buildSky(scene, seed) {
     new THREE.MeshBasicMaterial({ map: skyTexture(), side: THREE.BackSide, fog: false })
   );
   scene.add(dome);
+  buildStars(scene, seed);
 
   const sunPos = new THREE.Vector3(CFG.sunDir.x, CFG.sunDir.y, CFG.sunDir.z).normalize().multiplyScalar(5200);
+  const halo = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: glowTexture('rgba(255,190,110,0.55)', 'rgba(255,140,70,0.28)'),
+    transparent: true, fog: false, depthWrite: false, opacity: 0.8,
+  }));
+  halo.position.copy(sunPos);
+  halo.scale.set(2100, 2100, 1);
+  scene.add(halo);
   const sun = new THREE.Sprite(new THREE.SpriteMaterial({
     map: glowTexture('rgba(255,244,200,1)', 'rgba(255,170,80,0.75)'),
     transparent: true, fog: false, depthWrite: false,
   }));
   sun.position.copy(sunPos);
-  sun.scale.set(950, 950, 1);
+  sun.scale.set(1050, 1050, 1);
   scene.add(sun);
   const sunCore = new THREE.Sprite(new THREE.SpriteMaterial({
-    map: glowTexture('rgba(255,255,235,1)', 'rgba(255,200,110,0.9)'),
+    map: glowTexture('rgba(255,255,240,1)', 'rgba(255,205,120,0.95)'),
     transparent: true, fog: false, depthWrite: false,
   }));
   sunCore.position.copy(sunPos);
-  sunCore.scale.set(300, 300, 1);
+  sunCore.scale.set(340, 340, 1);
   scene.add(sunCore);
+  const flare = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: glowTexture('rgba(255,220,160,0.5)', 'rgba(255,170,90,0.18)'),
+    transparent: true, fog: false, depthWrite: false, opacity: 0.5,
+  }));
+  flare.position.copy(sunPos);
+  flare.scale.set(1700, 120, 1);
+  scene.add(flare);
 
-  const sunLight = new THREE.DirectionalLight(0xffb36b, 1.35);
+  const sunLight = new THREE.DirectionalLight(0xffb36b, 1.4);
   sunLight.position.set(CFG.sunDir.x * 1000, CFG.sunDir.y * 1000 + 220, CFG.sunDir.z * 1000);
   scene.add(sunLight);
-  scene.add(new THREE.HemisphereLight(0x8a7bd8, 0x3a4a3a, 0.5));
-  scene.add(new THREE.AmbientLight(0xffe0b8, 0.15));
+  // soft sky-bounce fill from the south-east so shaded slopes stay readable
+  const fill = new THREE.DirectionalLight(0xffd9b0, 0.38);
+  fill.position.set(700, 420, 900);
+  scene.add(fill);
+  scene.add(new THREE.HemisphereLight(0x8a7bd8, 0x3a4a3a, 0.65));
+  scene.add(new THREE.AmbientLight(0xffe0b8, 0.18));
 
-  scene.fog = new THREE.Fog(0xd97a52, 1800, 5600);
+  scene.fog = new THREE.Fog(0xe08a5a, 1500, 5400);
 
   const rng = mulberry32(seed * 15485863 + 3);
-  const texA = cloudTexture(seed * 7 + 1);
-  const texB = cloudTexture(seed * 7 + 2);
-  for (let i = 0; i < 42; i++) {
-    const sp = new THREE.Sprite(new THREE.SpriteMaterial({
-      map: i % 2 ? texA : texB, transparent: true, depthWrite: false, opacity: 0.85,
-    }));
-    const a = rng() * Math.PI * 2;
-    const d = rngRange(rng, 500, 2600);
-    sp.position.set(Math.cos(a) * d, rngRange(rng, 230, 360), Math.sin(a) * d);
-    const w = rngRange(rng, 320, 760);
-    sp.scale.set(w, w * 0.34, 1);
-    scene.add(sp);
+  const texWarmA = cloudTexture(seed * 7 + 1, true);
+  const texWarmB = cloudTexture(seed * 7 + 2, true);
+  const texCool = cloudTexture(seed * 7 + 3, false);
+  const layers = [
+    { n: 16, yLo: 185, yHi: 275, wLo: 520, wHi: 950, opacity: 0.92, tex: [texWarmA, texWarmB] },
+    { n: 18, yLo: 320, yHi: 460, wLo: 380, wHi: 720, opacity: 0.85, tex: [texWarmB, texCool] },
+    { n: 12, yLo: 520, yHi: 700, wLo: 650, wHi: 1150, opacity: 0.5, tex: [texCool] },
+  ];
+  for (const layer of layers) {
+    for (let i = 0; i < layer.n; i++) {
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: layer.tex[i % layer.tex.length], transparent: true, depthWrite: false, opacity: layer.opacity,
+      }));
+      const a = rng() * Math.PI * 2;
+      const d = rngRange(rng, 500, 2800);
+      sp.position.set(Math.cos(a) * d, rngRange(rng, layer.yLo, layer.yHi), Math.sin(a) * d);
+      const w = rngRange(rng, layer.wLo, layer.wHi);
+      sp.scale.set(w, w * 0.32, 1);
+      scene.add(sp);
+    }
   }
-  return { sunLight };
+  const birds = buildBirds(scene, seed);
+  return { sunLight, tick: birds.tick };
 }

@@ -25,8 +25,8 @@ renderer.toneMappingExposure = 1.0;
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(62, 1, 0.5, 12000);
 
-buildSky(scene, seed);
-buildTerrain(scene, seed);
+const sky = buildSky(scene, seed);
+const terrain = buildTerrain(scene, seed);
 const mission = buildMission(scene);
 const plane = buildPlane();
 scene.add(plane.group);
@@ -51,6 +51,8 @@ const game = {
 const camPos = new THREE.Vector3(-290, 84, 360);
 let framesRendered = 0;
 let propAngle = 0;
+let worldT = 0;      // animation clock for birds, boats, lighthouse, ring pulse
+let wasThermal = false;
 
 function resize() {
   const w = window.innerWidth, h = window.innerHeight;
@@ -83,6 +85,7 @@ function resetGame() {
   game.landingBonus = 0;
   game.timeBonus = 0;
   game.loseReason = '';
+  wasThermal = false;
   game.target = activeTarget(mission, 0);
   refreshRingColors(mission, 0);
   snapCamera();
@@ -157,14 +160,19 @@ function syncPlaneMesh() {
   plane.group.rotation.x = -state.pitch;
   plane.group.rotation.z = -state.roll;
   plane.prop.rotation.z = propAngle;
+  // prop blur disc fades in with throttle
+  const blurOn = state.throttle > 0.08;
+  plane.blur.visible = blurOn;
+  plane.blurRim.visible = blurOn;
+  plane.blur.material.opacity = 0.05 + state.throttle * 0.15;
 }
 
 function updateArrow() {
   const t = game.target;
   const ahead = new THREE.Vector3(
-    state.pos.x + Math.sin(state.heading) * 13,
-    state.pos.y + 3.4,
-    state.pos.z - Math.cos(state.heading) * 13
+    state.pos.x + Math.sin(state.heading) * 20,
+    state.pos.y + 4.0,
+    state.pos.z - Math.cos(state.heading) * 20
   );
   mission.arrow.position.copy(ahead);
   mission.arrow.lookAt(t.x, t.y, t.z);
@@ -182,6 +190,10 @@ function step(dt) {
   const inp = input.read();
   const event = stepFlight(state, inp, dt, terrainHeight);
   audio.setEngine(state.throttle, state.speed);
+  if (state.thermal && !wasThermal) {
+    hud.setMessage('Thermal lift! Rising air over the volcano — free climb!');
+  }
+  wasThermal = state.thermal;
 
   if (game.ringIndex < mission.rings.length) {
     const ring = mission.rings[game.ringIndex];
@@ -253,6 +265,12 @@ function loop(now) {
     propAngle = 0.6; // fixed for deterministic shots
   }
 
+  // ambient world animation (fixed clock in shot mode for stable screenshots)
+  worldT = shotMode ? 12.5 : worldT + frameDt;
+  sky.tick(worldT);
+  terrain.tick(worldT);
+  mission.tick(worldT);
+
   syncPlaneMesh();
   updateArrow();
   if (shotMode && shotName === 'win') {
@@ -266,6 +284,7 @@ function loop(now) {
     look.x += Math.sin(state.heading) * 26;
     look.z += -Math.cos(state.heading) * 26;
     look.y += Math.sin(state.pitch) * 14 + 1.2;
+    if (shotName === 'cover') look.y += 3.5; // lift the horizon: volcano + sun in frame
     camera.lookAt(look);
   } else {
     updateCamera(frameDt);
@@ -273,7 +292,7 @@ function loop(now) {
   hud.update(state, game);
   renderer.render(scene, camera);
   framesRendered += 1;
-  if (shotMode && framesRendered >= 6) window.__shotReady = true;
+  if (shotMode && framesRendered >= 8) window.__shotReady = true;
 }
 
 // buttons
