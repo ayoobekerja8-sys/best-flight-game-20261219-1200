@@ -162,10 +162,11 @@ export function createHud() {
     g.fillStyle = 'rgba(255,201,102,0.85)';
     g.fillRect(0, 0, W, 2);
 
-    const cy = H / 2 + 4, r = H / 2 - 14;
+    const cy = H / 2 - 4, r = H / 2 - 22;
     const xs = [W * 0.16, W * 0.38, W * 0.60, W * 0.82];
     g.font = 'bold 11px system-ui, sans-serif';
     g.textAlign = 'center';
+    g.textBaseline = 'bottom';
 
     // artificial horizon
     gauge(xs[0], cy, r, () => {
@@ -183,7 +184,7 @@ export function createHud() {
       g.moveTo(xs[0] + 5, cy); g.lineTo(xs[0] + 18, cy);
       g.stroke();
     });
-    g.fillStyle = '#ffe9b8'; g.fillText('HORIZON', xs[0], H - 5);
+    g.fillStyle = '#ffe9b8'; g.fillText('HORIZON', xs[0], H - 3);
 
     // altimeter
     gauge(xs[1], cy, r, () => {
@@ -196,7 +197,7 @@ export function createHud() {
       needle(xs[1], cy, r, ((altFt % 1000) / 1000) * Math.PI * 2 - Math.PI / 2);
     });
     g.fillStyle = '#ffe9b8'; g.font = 'bold 11px system-ui, sans-serif';
-    g.fillText('ALTIMETER', xs[1], H - 5);
+    g.fillText('ALTIMETER', xs[1], H - 3);
 
     // airspeed
     gauge(xs[2], cy, r, () => {
@@ -211,7 +212,7 @@ export function createHud() {
       g.fillText(String(Math.round(kt)), xs[2], cy + r - 12);
     });
     g.fillStyle = '#ffe9b8'; g.font = 'bold 11px system-ui, sans-serif';
-    g.fillText('AIRSPEED kt', xs[2], H - 5);
+    g.fillText('AIRSPEED kt', xs[2], H - 3);
 
     // compass rose
     gauge(xs[3], cy, r, () => {
@@ -238,7 +239,7 @@ export function createHud() {
       g.closePath(); g.fill();
     });
     g.fillStyle = '#ffe9b8'; g.font = 'bold 11px system-ui, sans-serif';
-    g.fillText('COMPASS', xs[3], H - 5);
+    g.fillText('COMPASS', xs[3], H - 3);
 
     // throttle bar on the left edge
     const thH = H - 26;
@@ -250,7 +251,7 @@ export function createHud() {
     g.strokeStyle = '#c9a86a'; g.lineWidth = 1.5;
     g.strokeRect(10, 12, 12, thH);
     g.fillStyle = '#ffe9b8'; g.font = 'bold 9px system-ui, sans-serif';
-    g.fillText('THR', 16, H - 5);
+    g.fillText('THR', 16, H - 3);
   }
 
   return { update, setMessage, fmtTime };

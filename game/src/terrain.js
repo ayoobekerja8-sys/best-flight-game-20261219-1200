@@ -111,17 +111,24 @@ export function buildTerrain(scene, seed) {
     else if (isl && isl.kind === 'rice') {
       const band = Math.floor(h / RICE_STEP);
       tmp.copy(cRice[((band % 4) + 4) % 4]);
+      if (band % 2 === 0) tmp.multiplyScalar(0.84); // alternating step shade reads as terracing
       if (band % 4 === 2) tmp.lerp(cWaterWarm, 0.18); // flooded steps catch the sunset
-      if (slope > 0.16) tmp.lerp(cRiceL, 0.6); // dark riser walls between steps
+      if (slope > 0.16) tmp.lerp(cRiceL, 0.9); // dark riser walls between steps
       if (slope > 0.85) tmp.lerp(cRock, 0.45);
     } else if (isl && isl.kind === 'volcano') {
       const ang = Math.atan2(z - vz, x - vx);
       let dAng = Math.abs(((ang - 1.45) % (Math.PI * 2) + Math.PI * 3) % (Math.PI * 2) - Math.PI);
-      const lavaFlow = dAng < 0.26 + (h < 90 ? 0.08 : 0) && h > 34 && h < 186;
+      const lavaFlow = dAng < 0.10 + (h < 90 ? 0.04 : 0) && h > 34 && h < 186;
       const vd = Math.sqrt((x - vx) * (x - vx) + (z - vz) * (z - vz)) / CFG.volcano.r;
-      if (vd < 0.21 && h > 150) tmp.copy(cCrater).lerp(C('#ffc46b'), Math.max(0, (186 - h) / 40));
-      else if (vd < 0.21) tmp.copy(C('#ffd98a'));
-      else if (lavaFlow) tmp.copy(cLava).lerp(C('#ffd98a'), 0.25);
+      if (vd < 0.21 && h > 150) {
+        // dark basalt bowl with glowing lava cracks, warm rim light to the west
+        tmp.copy(cBasalt).lerp(C('#5a3a28'), Math.max(0, (186 - h) / 60));
+        const crack = Math.sin(ang * 9 + vd * 46) * Math.sin(ang * 5 - vd * 30);
+        if (crack > 0.45) tmp.lerp(cLava, Math.min(1, (crack - 0.45) * 2.2));
+        if (Math.cos(ang) < -0.4) tmp.lerp(C('#e8a34c'), 0.18);
+      }
+      else if (vd < 0.21) tmp.copy(C('#8a5a34'));
+      else if (lavaFlow) tmp.copy(cLava).lerp(C('#ff5a1a'), 0.4);
       else if (h > 110) tmp.copy(cBasalt).lerp(cVolc, 0.3);
       else if (h > 44) tmp.copy(cVolc).lerp(cRock, 0.25);
       else tmp.copy(cGrassD).lerp(cVolc, Math.max(0, (h - 12) / 34));
@@ -165,38 +172,133 @@ export function buildTerrain(scene, seed) {
   }
   g.globalAlpha = 1;
   const seaTex = new THREE.CanvasTexture(seaCanvas);
+  seaTex.wrapS = THREE.RepeatWrapping;
+  seaTex.wrapT = THREE.RepeatWrapping;
   const sea = new THREE.Mesh(
     new THREE.PlaneGeometry(size * 1.6, size * 1.6),
-    new THREE.MeshPhongMaterial({ map: seaTex, shininess: 110, specular: new THREE.Color('#ffb347'), transparent: true, opacity: 0.94 })
+    new THREE.MeshPhongMaterial({ map: seaTex, shininess: 140, specular: new THREE.Color('#ffc46b'), transparent: true, opacity: 0.95 })
   );
   sea.rotation.x = -Math.PI / 2;
   sea.position.y = CFG.seaLevel;
   scene.add(sea);
 
-  // glowing crater: lava pool fitted to the bowl + bright core + warm light
+  // sun-glitter path: a bright shimmering lane on the water toward the sun
+  const glitCanvas = document.createElement('canvas');
+  glitCanvas.width = 512; glitCanvas.height = 128;
+  const gg = glitCanvas.getContext('2d');
+  const gGrad = gg.createLinearGradient(0, 0, 0, 128);
+  gGrad.addColorStop(0, 'rgba(255,180,90,0)');
+  gGrad.addColorStop(0.5, 'rgba(255,200,110,0.55)');
+  gGrad.addColorStop(1, 'rgba(255,180,90,0)');
+  gg.fillStyle = gGrad; gg.fillRect(0, 0, 512, 128);
+  const glitRng = mulberry32(seed * 97 + 5);
+  for (let i = 0; i < 900; i++) {
+    const gx = glitRng() * 512;
+    const gy = 64 + (glitRng() - 0.5) * 110 * (0.35 + glitRng() * 0.65);
+    gg.globalAlpha = 0.25 + glitRng() * 0.6;
+    gg.fillStyle = glitRng() < 0.7 ? '#ffe9b0' : '#ffb347';
+    gg.fillRect(gx, gy, 4 + glitRng() * 22, 1.4 + glitRng() * 1.6);
+  }
+  gg.globalAlpha = 1;
+  const glitTex = new THREE.CanvasTexture(glitCanvas);
+  glitTex.wrapS = THREE.RepeatWrapping;
+  glitTex.repeat.set(3, 1);
+  const glitter = new THREE.Mesh(
+    new THREE.PlaneGeometry(3000, 380),
+    new THREE.MeshBasicMaterial({ map: glitTex, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false })
+  );
+  glitter.geometry.rotateX(-Math.PI / 2);
+  glitter.rotation.y = 2.78; // lane aligned with the sun azimuth (west-northwest)
+  glitter.position.set(-850, 0.4, -320);
+  scene.add(glitter);
+
+  // glowing crater: layered lava pool with dark crust rafts, a lava flow
+  // ribbon down the south slope, rising smoke and a warm glow halo
   const crater = new THREE.Mesh(
-    new THREE.CircleGeometry(47, 24),
-    new THREE.MeshBasicMaterial({ color: '#ff6a1f' })
+    new THREE.CircleGeometry(58, 28),
+    new THREE.MeshBasicMaterial({ color: '#e84a12' })
   );
   crater.rotation.x = -Math.PI / 2;
-  crater.position.set(vx, 160, vz);
+  crater.position.set(vx, 165.5, vz);
   scene.add(crater);
   const craterMid = new THREE.Mesh(
-    new THREE.CircleGeometry(33, 20),
-    new THREE.MeshBasicMaterial({ color: '#ffa03c' })
+    new THREE.CircleGeometry(34, 24),
+    new THREE.MeshBasicMaterial({ color: '#ff7a1f' })
   );
   craterMid.rotation.x = -Math.PI / 2;
-  craterMid.position.set(vx, 160.4, vz);
+  craterMid.position.set(vx, 166, vz);
   scene.add(craterMid);
   const craterCore = new THREE.Mesh(
-    new THREE.CircleGeometry(15, 16),
-    new THREE.MeshBasicMaterial({ color: '#ffd98a' })
+    new THREE.CircleGeometry(12, 20),
+    new THREE.MeshBasicMaterial({ color: '#fff3b0' })
   );
   craterCore.rotation.x = -Math.PI / 2;
-  craterCore.position.set(vx, 160.8, vz);
+  craterCore.position.set(vx, 166.5, vz);
   scene.add(craterCore);
-  const craterLight = new THREE.PointLight(0xff8a3c, 1.5, 520, 1.6);
-  craterLight.position.set(vx, 178, vz);
+  const crustMat = new THREE.MeshBasicMaterial({ color: '#3a2418' });
+  const crustRng = mulberry32(seed * 53 + 9);
+  for (let i = 0; i < 7; i++) {
+    const a = crustRng() * Math.PI * 2, d = 10 + crustRng() * 26;
+    const crust = new THREE.Mesh(new THREE.CircleGeometry(3.5 + crustRng() * 4, 7), crustMat);
+    crust.rotation.x = -Math.PI / 2;
+    crust.position.set(vx + Math.cos(a) * d, 166.8, vz + Math.sin(a) * d);
+    scene.add(crust);
+  }
+  // lava flow ribbon: glowing discs meandering down the south slope
+  const flowMats = ['#ff8a2a', '#ff6a1a', '#f0500f', '#d63d08'].map((c) => new THREE.MeshBasicMaterial({ color: c }));
+  for (let i = 0; i < 44; i++) {
+    const f = i / 43;
+    const d = 0.20 + f * 0.62;
+    const ang = 1.52 + Math.sin(f * 9) * 0.10;
+    const fx = vx + Math.cos(ang) * d * CFG.volcano.r;
+    const fz = vz + Math.sin(ang) * d * CFG.volcano.r;
+    const fy = terrainHeight(fx, fz);
+    const disc = new THREE.Mesh(new THREE.CircleGeometry(8.5 - f * 4.0, 10), flowMats[Math.min(3, Math.floor(f * 4))]);
+    disc.rotation.x = -Math.PI / 2 + 0.55; // hug the south slope
+    disc.position.set(fx, fy + 0.5, fz);
+    scene.add(disc);
+  }
+  // glow halo sprite over the crater (additive, reads from far away)
+  const glowCanvas = document.createElement('canvas');
+  glowCanvas.width = 128; glowCanvas.height = 128;
+  const gc = glowCanvas.getContext('2d');
+  const gGrad2 = gc.createRadialGradient(64, 64, 4, 64, 64, 64);
+  gGrad2.addColorStop(0, 'rgba(255,170,80,0.85)');
+  gGrad2.addColorStop(0.4, 'rgba(255,120,40,0.35)');
+  gGrad2.addColorStop(1, 'rgba(255,100,30,0)');
+  gc.fillStyle = gGrad2; gc.fillRect(0, 0, 128, 128);
+  const craterGlow = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: new THREE.CanvasTexture(glowCanvas), transparent: true, opacity: 0.32,
+    blending: THREE.AdditiveBlending, depthWrite: false,
+  }));
+  craterGlow.position.set(vx, 185, vz);
+  craterGlow.scale.set(185, 115, 1);
+  scene.add(craterGlow);
+  // smoke plume: soft sprites rising and drifting east on the breeze
+  const smokeCanvas = document.createElement('canvas');
+  smokeCanvas.width = 128; smokeCanvas.height = 128;
+  const sc = smokeCanvas.getContext('2d');
+  const smokeRng = mulberry32(seed * 71 + 3);
+  for (let i = 0; i < 16; i++) {
+    const sx3 = 34 + smokeRng() * 60, sy3 = 34 + smokeRng() * 60, sr = 12 + smokeRng() * 26;
+    const sGrad = sc.createRadialGradient(sx3, sy3, 2, sx3, sy3, sr);
+    sGrad.addColorStop(0, 'rgba(226,205,215,0.5)');
+    sGrad.addColorStop(1, 'rgba(226,205,215,0)');
+    sc.fillStyle = sGrad;
+    sc.beginPath(); sc.arc(sx3, sy3, sr, 0, Math.PI * 2); sc.fill();
+  }
+  const smokeTex = new THREE.CanvasTexture(smokeCanvas);
+  const smokePuffs = [];
+  for (let i = 0; i < 15; i++) {
+    const puff = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: smokeTex, transparent: true, opacity: 0.4, depthWrite: false,
+    }));
+    puff.userData.phase = i / 15;
+    scene.add(puff);
+    smokePuffs.push(puff);
+  }
+  const craterLight = new THREE.PointLight(0xff8a3c, 2.0, 640, 1.5);
+  craterLight.position.set(vx, 182, vz);
   scene.add(craterLight);
 
   buildFarIslands(scene);
@@ -210,26 +312,111 @@ export function buildTerrain(scene, seed) {
     lighthouse.beam.rotation.y = t * 0.65;
     lighthouse.lamp.material.opacity = 0.75 + 0.25 * Math.sin(t * 2.4);
     craterCore.material.color.setHSL(0.09, 1, 0.72 + 0.06 * Math.sin(t * 1.7));
+    craterGlow.material.opacity = 0.28 + 0.08 * Math.sin(t * 1.7);
     village.lamps.forEach((m, i) => { m.opacity = 0.82 + 0.18 * Math.sin(t * 3 + i * 1.7); });
+    // water shimmer: slow drift of the sea + glitter textures
+    seaTex.offset.set(Math.sin(t * 0.05) * 0.012, Math.cos(t * 0.037) * 0.012);
+    glitTex.offset.x = (t * 0.02) % 1;
+    // smoke plume cycle: rise, grow, drift east, fade
+    for (const puff of smokePuffs) {
+      const f = (t * 0.045 + puff.userData.phase) % 1;
+      puff.position.set(vx + f * 150 + Math.sin(f * 9 + puff.userData.phase * 20) * 14, 196 + f * 260, vz - f * 30);
+      const s = 60 + f * 230;
+      puff.scale.set(s, s * 0.72, 1);
+      puff.material.opacity = 0.42 * (1 - f) * Math.min(1, f * 6 + 0.25);
+    }
   }
   return { terrainHeight, tick, treeCount: trees };
 }
 
 function buildFarIslands(scene) {
-  // distant silhouettes on the horizon for depth (fog tints them purple-orange)
-  const mat = new THREE.MeshLambertMaterial({ color: '#6a5570' });
-  const mat2 = new THREE.MeshLambertMaterial({ color: '#59486a' });
-  const far = [
-    [-2900, -700, 760, 240], [-2000, -2500, 880, 310], [700, -3200, 980, 280],
-    [2900, -1300, 780, 220], [-3200, 1000, 720, 200], [2700, 2100, 880, 230],
-    [-1000, -3300, 760, 240], [3400, 600, 820, 200],
+  // Organic multi-peak horizon islands: radial ridge meshes shaped by
+  // deterministic noise (several summits per island, jagged coastlines),
+  // vertex-coloured in sunset haze layers — nearer isles darker and
+  // greener, farther ones paler mauve — so the horizon reads as a real
+  // layered archipelago instead of plain cones.
+  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+  const cNear = new THREE.Color('#33473c'), cNearHi = new THREE.Color('#57493a');
+  const cMid = new THREE.Color('#463d5c'), cMidHi = new THREE.Color('#75584f');
+  const cFar = new THREE.Color('#5f506e'), cFarHi = new THREE.Color('#8f665c');
+  const layers = [
+    // [x, z, radius, height, seedPhase, baseColour, hiColour]
+    [-1900, -1400, 620, 210, 1.3, cNear, cNearHi], [1900, -1700, 700, 240, 4.1, cNear, cNearHi],
+    [-1900, 1500, 560, 170, 2.6, cNear, cNearHi], [2200, 900, 640, 190, 5.4, cNear, cNearHi],
+    [-300, -2400, 780, 260, 0.7, cNear, cNearHi], [-2400, 200, 520, 150, 3.3, cNear, cNearHi],
+    [-3200, 300, 860, 260, 2.2, cMid, cMidHi], [-2000, -2500, 980, 380, 5.9, cMid, cMidHi],
+    [700, -3200, 1080, 340, 1.8, cMid, cMidHi], [2900, -1300, 880, 280, 4.7, cMid, cMidHi],
+    [-3200, 1000, 820, 260, 0.4, cMid, cMidHi], [2700, 2100, 980, 290, 3.9, cMid, cMidHi],
+    [-1000, -3300, 860, 300, 6.2, cFar, cFarHi], [3400, 600, 920, 250, 2.9, cFar, cFarHi],
+    [-3600, -1900, 1000, 330, 1.1, cFar, cFarHi], [1500, -3600, 1050, 310, 5.2, cFar, cFarHi],
+    [3600, -2600, 950, 280, 3.6, cFar, cFarHi], [-2800, 2900, 900, 240, 4.4, cFar, cFarHi],
   ];
-  far.forEach(([x, z, r, h], i) => {
-    const cone = new THREE.Mesh(new THREE.ConeGeometry(r, h, 7), i % 2 ? mat : mat2);
-    cone.position.set(x, h / 2 - 14, z);
-    cone.rotation.y = i * 0.7;
-    scene.add(cone);
-  });
+  const tmp = new THREE.Color();
+  for (const [cx, cz, r, h, ph, cBase, cHi] of layers) {
+    // three summits per island at deterministic offsets
+    const peaks = [0, 1, 2].map((k) => ({
+      x: Math.sin(ph * 3.1 + k * 2.4) * 0.42,
+      z: Math.cos(ph * 2.3 + k * 2.9) * 0.42,
+      a: 0.55 + 0.45 * Math.abs(Math.sin(ph + k * 1.7)),
+      w: 0.34 + 0.2 * Math.abs(Math.cos(ph * 1.3 + k)),
+    }));
+    const segs = 56, rings = 9;
+    const positions = [], colors = [], index = [];
+    for (let ri = 0; ri <= rings; ri++) {
+      const rf = ri / rings;
+      for (let si = 0; si <= segs; si++) {
+        const a = (si / segs) * Math.PI * 2;
+        // jagged coastline: radius wobbles with layered angular noise
+        const wob = 1 + 0.16 * Math.sin(a * 3 + ph) + 0.11 * Math.sin(a * 7 + ph * 2.7) + 0.06 * Math.sin(a * 13 + ph * 5.1);
+        const lx = Math.cos(a) * rf * wob, lz = Math.sin(a) * rf * wob;
+        let hh = 0;
+        for (const p of peaks) {
+          const dx = lx - p.x, dz = lz - p.z;
+          hh += p.a * Math.exp(-(dx * dx + dz * dz) / (p.w * p.w));
+        }
+        hh *= Math.max(0, 1 - rf * rf * 0.85);
+        hh += 0.09 * Math.sin(a * 9 + rf * 14 + ph) * (1 - rf); // ridge ripple
+        hh = Math.pow(Math.max(0, hh), 1.25) * 1.18; // sharpen summits, deepen valleys
+        const y = -16 + hh * h;
+        positions.push(cx + lx * r, y, cz + lz * r);
+        tmp.copy(cBase).lerp(cHi, Math.min(1, Math.max(0, hh * 1.15)));
+        // warm sunset rim on west-facing slopes
+        if (Math.cos(a) < -0.35 && hh > 0.25) tmp.lerp(new THREE.Color('#e8a34c'), 0.16);
+        colors.push(tmp.r, tmp.g, tmp.b);
+      }
+    }
+    for (let ri = 0; ri < rings; ri++) {
+      for (let si = 0; si < segs; si++) {
+        const a = ri * (segs + 1) + si, b = a + segs + 1;
+        index.push(a, b, a + 1, b, b + 1, a + 1);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    geo.setIndex(index);
+    geo.computeVertexNormals();
+    scene.add(new THREE.Mesh(geo, mat));
+  }
+  // low haze banks: translucent warm bands hugging the horizon between layers
+  const hazeCanvas = document.createElement('canvas');
+  hazeCanvas.width = 256; hazeCanvas.height = 64;
+  const hg = hazeCanvas.getContext('2d');
+  const hGrad = hg.createLinearGradient(0, 0, 0, 64);
+  hGrad.addColorStop(0, 'rgba(255,190,130,0)');
+  hGrad.addColorStop(0.55, 'rgba(255,175,120,0.4)');
+  hGrad.addColorStop(1, 'rgba(255,160,110,0)');
+  hg.fillStyle = hGrad; hg.fillRect(0, 0, 256, 64);
+  const hazeTex = new THREE.CanvasTexture(hazeCanvas);
+  for (const [hx, hz, hw, rot] of [[-2600, -400, 2600, 0.5], [-400, -2900, 3000, 0.1], [2400, -1900, 2400, -0.4], [-2400, 1800, 2200, 0.9]]) {
+    const bank = new THREE.Mesh(
+      new THREE.PlaneGeometry(hw, 130),
+      new THREE.MeshBasicMaterial({ map: hazeTex, transparent: true, depthWrite: false, side: THREE.DoubleSide })
+    );
+    bank.position.set(hx, 55, hz);
+    bank.rotation.y = rot;
+    scene.add(bank);
+  }
 }
 
 function buildRocks(scene, seed) {

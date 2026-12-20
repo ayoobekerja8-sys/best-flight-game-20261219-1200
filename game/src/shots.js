@@ -21,14 +21,14 @@ export function stageShot(name, state, game) {
   };
 
   if (name === 'cover') {
-    // north-west into the sunset: ring 1 big ahead, rice terraces below-left,
-    // the volcano silhouetted on the right horizon
-    set(-560, 122, 390, 328, 0.01, -0.10, 46, 0.66);
+    // close behind ring 1 on the sunset line: the big gold ring frames the
+    // sun, rice terraces below, plane banking three-quarter to camera
+    set(-606, 74, 255, 291, 0.03, -0.4, 54, 0.7);
     game.ringIndex = 0; game.score = 0; game.elapsed = 9; game.mode = 'fly';
   } else if (name === 'ring') {
-    // banking north over the volcano's south slope, riding its thermal,
-    // crater glowing ahead with ring 4 beyond the rim
-    set(-285, 242, -865, 357, 0.02, 0.5, 52, 0.72);
+    // high south of the volcano, banking north: the whole glowing crater
+    // and its lava flow in frame, ring 4 beyond the rim
+    set(-318, 296, -598, 358, -0.05, 0.42, 52, 0.72);
     state.thermal = true; state.thermalLift = 3.4;
     game.ringIndex = 3; game.score = 300; game.elapsed = 96; game.mode = 'fly';
   } else if (name === 'landing') {

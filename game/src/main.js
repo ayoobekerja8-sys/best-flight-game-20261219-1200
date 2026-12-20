@@ -20,7 +20,7 @@ const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDraw
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 renderer.outputEncoding = THREE.sRGBEncoding;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.0;
+renderer.toneMappingExposure = 1.07;
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(62, 1, 0.5, 12000);
@@ -47,6 +47,82 @@ const game = {
   timeBonus: 0,
   loseReason: '',
 };
+
+// wingtip vapour trails + boost speed streaks (Points systems)
+const TRAIL_N = 110;
+function dotTexture() {
+  const c = document.createElement('canvas');
+  c.width = 64; c.height = 64;
+  const g = c.getContext('2d');
+  const grad = g.createRadialGradient(32, 32, 2, 32, 32, 32);
+  grad.addColorStop(0, 'rgba(255,255,255,1)');
+  grad.addColorStop(0.4, 'rgba(255,255,255,0.55)');
+  grad.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grad; g.fillRect(0, 0, 64, 64);
+  return new THREE.CanvasTexture(c);
+}
+const DOT_TEX = dotTexture();
+function makeTrail() {
+  const pos = new Float32Array(TRAIL_N * 3);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const pts = new THREE.Points(geo, new THREE.PointsMaterial({
+    color: '#ffe9d0', size: 1.6, sizeAttenuation: true, transparent: true, opacity: 0.18,
+    map: DOT_TEX, blending: THREE.AdditiveBlending, depthWrite: false,
+  }));
+  pts.frustumCulled = false;
+  scene.add(pts);
+  return { pts, pos, geo };
+}
+const trailL = makeTrail(), trailR = makeTrail();
+let trailPrefilled = false;
+function wingtip(side) {
+  const v = new THREE.Vector3(side * 6.25, 0.55, -0.6);
+  return plane.group.localToWorld(v);
+}
+function pushTrail(trail, p) {
+  trail.pos.copyWithin(3, 0, (TRAIL_N - 1) * 3);
+  trail.pos[0] = p.x; trail.pos[1] = p.y; trail.pos[2] = p.z;
+  trail.geo.attributes.position.needsUpdate = true;
+}
+function prefillTrails() {
+  // deterministic arc behind the plane so stills show motion
+  const fwd = new THREE.Vector3(Math.sin(state.heading), 0, -Math.cos(state.heading));
+  const right = new THREE.Vector3(Math.cos(state.heading), 0, Math.sin(state.heading));
+  for (const [trail, side] of [[trailL, -1], [trailR, 1]]) {
+    const tip = wingtip(side);
+    for (let i = 0; i < TRAIL_N; i++) {
+      const d = i * 1.15;
+      const p = tip.clone().addScaledVector(fwd, -d)
+        .addScaledVector(right, Math.sin(i * 0.05) * side * 1.4 * (i / TRAIL_N));
+      p.y += Math.sin(i * 0.07) * 0.5 * (i / TRAIL_N) + i * 0.012;
+      trail.pos[i * 3] = p.x; trail.pos[i * 3 + 1] = p.y; trail.pos[i * 3 + 2] = p.z;
+    }
+    trail.geo.attributes.position.needsUpdate = true;
+  }
+}
+const STREAK_N = 80;
+const streakPos = new Float32Array(STREAK_N * 3);
+const streakGeo = new THREE.BufferGeometry();
+streakGeo.setAttribute('position', new THREE.BufferAttribute(streakPos, 3));
+const streakMat = new THREE.PointsMaterial({
+  color: '#fff3d8', size: 1.9, sizeAttenuation: true, transparent: true, opacity: 0,
+  map: DOT_TEX, blending: THREE.AdditiveBlending, depthWrite: false,
+});
+const streaks = new THREE.Points(streakGeo, streakMat);
+streaks.frustumCulled = false;
+scene.add(streaks);
+let streakSeed = 987;
+const srnd = () => { streakSeed = (streakSeed * 1103515245 + 12345) % 2147483648; return streakSeed / 2147483648; };
+function resetStreak(i, spread) {
+  const fwd = new THREE.Vector3(Math.sin(state.heading), Math.sin(state.pitch) * 0.4, -Math.cos(state.heading));
+  const right = new THREE.Vector3(Math.cos(state.heading), 0, Math.sin(state.heading));
+  const p = state.pos.clone().addScaledVector(fwd, 6 + srnd() * spread)
+    .addScaledVector(right, (srnd() - 0.5) * 46);
+  p.y += (srnd() - 0.5) * 22;
+  streakPos[i * 3] = p.x; streakPos[i * 3 + 1] = p.y; streakPos[i * 3 + 2] = p.z;
+}
+for (let i = 0; i < STREAK_N; i++) resetStreak(i, 70);
 
 const camPos = new THREE.Vector3(-290, 84, 360);
 let framesRendered = 0;
@@ -200,6 +276,7 @@ function step(dt) {
     if (checkRingCrossing(ring, state.prevPos, state.pos)) {
       game.ringIndex += 1;
       game.score = game.ringIndex * 100;
+      mission.burst(ring);
       audio.ringChime();
       refreshRingColors(mission, game.ringIndex);
       game.target = activeTarget(mission, game.ringIndex);
@@ -273,19 +350,58 @@ function loop(now) {
 
   syncPlaneMesh();
   updateArrow();
+  // trails + speed streaks
+  if (shotMode) {
+    if (!trailPrefilled) { prefillTrails(); trailPrefilled = true; }
+    streakMat.opacity = state.speed > 48 ? 0.25 : 0;
+  } else if (game.mode === 'fly') {
+    pushTrail(trailL, wingtip(-1));
+    pushTrail(trailR, wingtip(1));
+    const boosting = state.speed > 60;
+    streakMat.opacity += ((boosting ? 0.55 : 0) - streakMat.opacity) * Math.min(1, frameDt * 6);
+    if (streakMat.opacity > 0.02) {
+      const fwd = new THREE.Vector3(Math.sin(state.heading), Math.sin(state.pitch) * 0.4, -Math.cos(state.heading));
+      for (let i = 0; i < STREAK_N; i++) {
+        streakPos[i * 3] -= fwd.x * state.speed * 1.5 * frameDt;
+        streakPos[i * 3 + 1] -= fwd.y * state.speed * 1.5 * frameDt;
+        streakPos[i * 3 + 2] -= fwd.z * state.speed * 1.5 * frameDt;
+        const dx = streakPos[i * 3] - state.pos.x, dy = streakPos[i * 3 + 1] - state.pos.y, dz = streakPos[i * 3 + 2] - state.pos.z;
+        if (dx * dx + dy * dy + dz * dz > 90 * 90) resetStreak(i, 30);
+      }
+      streakGeo.attributes.position.needsUpdate = true;
+    }
+  }
   if (shotMode && shotName === 'win') {
     // front-quarter view, plane low-left in frame so it stays clear of the panel
     camera.position.set(state.pos.x - 20, state.pos.y + 4.5, state.pos.z + 16);
     camera.lookAt(state.pos.x + 12, state.pos.y + 11, state.pos.z - 4);
   } else if (shotMode) {
-    snapCamera();
-    camera.position.copy(camPos);
-    const look = state.pos.clone();
-    look.x += Math.sin(state.heading) * 26;
-    look.z += -Math.cos(state.heading) * 26;
-    look.y += Math.sin(state.pitch) * 14 + 1.2;
-    if (shotName === 'cover') look.y += 3.5; // lift the horizon: volcano + sun in frame
-    camera.lookAt(look);
+    const fwd = new THREE.Vector3(Math.sin(state.heading), 0, -Math.cos(state.heading));
+    const right = new THREE.Vector3(Math.cos(state.heading), 0, Math.sin(state.heading));
+    if (shotName === 'cover') {
+      // three-quarter rear-side view: banking plane low-left, big gold ring
+      // framing the sun ahead, terraces and glitter path below
+      camera.position.copy(state.pos).addScaledVector(fwd, -21).addScaledVector(right, 10);
+      camera.position.y = state.pos.y + 3.5;
+      const ring = mission.rings[0];
+      const look = new THREE.Vector3(ring.x, ring.y + 2, ring.z).lerp(state.pos, 0.28);
+      camera.lookAt(look);
+    } else if (shotName === 'ring') {
+      // raised camera looking down the volcano's south slope so the full
+      // glowing crater + lava flow sit centre-frame above the cockpit
+      camera.position.copy(state.pos).addScaledVector(fwd, -24).addScaledVector(right, 12);
+      camera.position.y = state.pos.y + 4;
+      const look = new THREE.Vector3(CFG.volcano.x, 168, CFG.volcano.z).lerp(state.pos, 0.3);
+      camera.lookAt(look);
+    } else {
+      snapCamera();
+      camera.position.copy(camPos);
+      const look = state.pos.clone();
+      look.x += Math.sin(state.heading) * 26;
+      look.z += -Math.cos(state.heading) * 26;
+      look.y += Math.sin(state.pitch) * 14 + 1.2;
+      camera.lookAt(look);
+    }
   } else {
     updateCamera(frameDt);
   }

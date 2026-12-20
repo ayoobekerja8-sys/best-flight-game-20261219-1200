@@ -79,22 +79,24 @@ function buildStars(scene, seed) {
 
 function buildBirds(scene, seed) {
   const rng = mulberry32(seed * 27183 + 7);
-  const mat = new THREE.MeshBasicMaterial({ color: '#2a2438', side: THREE.DoubleSide });
-  const wingGeo = new THREE.PlaneGeometry(2.4, 0.55);
+  const mat = new THREE.MeshBasicMaterial({ color: '#241e30', side: THREE.DoubleSide });
+  const wingGeo = new THREE.PlaneGeometry(3.6, 0.8);
   const flocks = [];
   const flockDefs = [
     { cx: -700, cz: -200, r: 340, y: 190, speed: 0.045, n: 7 },
     { cx: 500, cz: 500, r: 280, y: 160, speed: -0.055, n: 6 },
     { cx: -200, cz: -900, r: 420, y: 240, speed: 0.038, n: 8 },
+    { cx: -780, cz: 60, r: 170, y: 118, speed: 0.06, n: 9 },
+    { cx: -120, cz: -760, r: 300, y: 265, speed: -0.042, n: 7 },
   ];
   for (const def of flockDefs) {
     const birds = [];
     for (let i = 0; i < def.n; i++) {
       const bird = new THREE.Group();
       const wl = new THREE.Mesh(wingGeo, mat);
-      wl.position.x = -1.2;
+      wl.position.x = -1.8;
       const wr = new THREE.Mesh(wingGeo, mat);
-      wr.position.x = 1.2;
+      wr.position.x = 1.8;
       const wlPivot = new THREE.Group(); wlPivot.add(wl);
       const wrPivot = new THREE.Group(); wrPivot.add(wr);
       bird.add(wlPivot, wrPivot);
@@ -177,16 +179,16 @@ export function buildSky(scene, seed) {
   scene.add(new THREE.HemisphereLight(0x8a7bd8, 0x3a4a3a, 0.65));
   scene.add(new THREE.AmbientLight(0xffe0b8, 0.18));
 
-  scene.fog = new THREE.Fog(0xe08a5a, 1500, 5400);
+  scene.fog = new THREE.Fog(0xe59a63, 1050, 5600);
 
   const rng = mulberry32(seed * 15485863 + 3);
   const texWarmA = cloudTexture(seed * 7 + 1, true);
   const texWarmB = cloudTexture(seed * 7 + 2, true);
   const texCool = cloudTexture(seed * 7 + 3, false);
   const layers = [
-    { n: 16, yLo: 185, yHi: 275, wLo: 520, wHi: 950, opacity: 0.92, tex: [texWarmA, texWarmB] },
-    { n: 18, yLo: 320, yHi: 460, wLo: 380, wHi: 720, opacity: 0.85, tex: [texWarmB, texCool] },
-    { n: 12, yLo: 520, yHi: 700, wLo: 650, wHi: 1150, opacity: 0.5, tex: [texCool] },
+    { n: 13, yLo: 250, yHi: 340, wLo: 420, wHi: 760, opacity: 0.78, dLo: 1100, tex: [texWarmA, texWarmB] },
+    { n: 18, yLo: 380, yHi: 520, wLo: 380, wHi: 720, opacity: 0.85, dLo: 700, tex: [texWarmB, texCool] },
+    { n: 12, yLo: 560, yHi: 740, wLo: 650, wHi: 1150, opacity: 0.5, dLo: 900, tex: [texCool] },
   ];
   for (const layer of layers) {
     for (let i = 0; i < layer.n; i++) {
@@ -194,7 +196,7 @@ export function buildSky(scene, seed) {
         map: layer.tex[i % layer.tex.length], transparent: true, depthWrite: false, opacity: layer.opacity,
       }));
       const a = rng() * Math.PI * 2;
-      const d = rngRange(rng, 500, 2800);
+      const d = rngRange(rng, layer.dLo, 3000);
       sp.position.set(Math.cos(a) * d, rngRange(rng, layer.yLo, layer.yHi), Math.sin(a) * d);
       const w = rngRange(rng, layer.wLo, layer.wHi);
       sp.scale.set(w, w * 0.32, 1);
